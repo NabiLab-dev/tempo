@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1a2e">
+<title>메트로놈</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overscroll-behavior: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: linear-gradient(160deg, #1a1a2e 0%, #16213e 100%);
+    color: #eee;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+
+  /* ── 진자 영역 ── */
+  .pendulum-area {
+    width: 100%;
+    max-width: 360px;
+    height: 34vh;
+    min-height: 200px;
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  svg { width: 100%; height: 100%; overflow: visible; }
+  .rod { stroke: #8899bb; stroke-width: 4; stroke-linecap: round; }
+  .ball { fill: url(#ballGrad); filter: drop-shadow(0 0 10px rgba(100, 180, 255, 0.55)); }
+  .pivot { fill: #556; }
+
+  /* ── 박자 표시등 ── */
+  .beat-dots { display: flex; gap: 12px; margin: 10px 0 4px; }
+  .dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #333a55; transition: background 0.08s, transform 0.08s;
+  }
+  .dot.active { background: #4fc3f7; transform: scale(1.5); }
+  .dot.accent.active { background: #ffb74d; box-shadow: 0 0 12px #ffb74d; }
+
+  /* ── BPM 표시 ── */
+  .bpm-display { text-align: center; }
+  .bpm-value { font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -2px; }
+  .bpm-label { font-size: 14px; color: #8899bb; margin-top: 2px; letter-spacing: 4px; }
+  .tempo-name { font-size: 15px; color: #4fc3f7; margin-top: 6px; height: 20px; }
+
+  /* ── 컨트롤 ── */
+  .controls { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; }
+  .bpm-row { display: flex; align-items: center; gap: 12px; }
+  .btn-adjust {
+    width: 56px; height: 56px; border-radius: 50%; border: none; flex-shrink: 0;
+    background: #2a2f4a; color: #eee; font-size: 26px; font-weight: 600;
+    cursor: pointer; transition: background 0.15s;
+  }
+  .btn-adjust:active { background: #3d446b; }
+  input[type="range"] {
+    flex: 1; -webkit-appearance: none; appearance: none;
+    height: 8px; border-radius: 4px; background: #2a2f4a; outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: #4fc3f7; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+  .row2 { display: flex; gap: 10px; }
+  .btn-tap, select {
+    flex: 1; height: 52px; border-radius: 14px; border: none;
+    background: #2a2f4a; color: #eee; font-size: 16px; font-weight: 600;
+    cursor: pointer; text-align: center;
+  }
+  .btn-tap:active { background: #3d446b; }
+  select { appearance: none; -webkit-appearance: none; padding: 0 8px; }
+
+  .btn-start {
+    width: 100%; height: 68px; border-radius: 18px; border: none;
+    font-size: 22px; font-weight: 700; letter-spacing: 2px;
+    background: linear-gradient(135deg, #4fc3f7, #2196f3);
+    color: #fff; cursor: pointer;
+    box-shadow: 0 4px 20px rgba(33, 150, 243, 0.35);
+    transition: transform 0.1s;
+  }
+  .btn-start:active { transform: scale(0.97); }
+  .btn-start.playing {
+    background: linear-gradient(135deg, #ef5350, #d32f2f);
+    box-shadow: 0 4px 20px rgba(211, 47, 47, 0.35);
+  }
+</style>
+</head>
+<body>
+
+  <div class="pendulum-area">
+    <svg viewBox="-120 -20 240 220">
+      <defs>
+        <radialGradient id="ballGrad" cx="35%" cy="30%">
+          <stop offset="0%" stop-color="#9fe0ff"/>
+          <stop offset="60%" stop-color="#4fc3f7"/>
+          <stop offset="100%" stop-color="#1976d2"/>
+        </radialGradient>
+      </defs>
+      <g id="pendulum">
+        <line class="rod" x1="0" y1="0" x2="0" y2="160"/>
+        <circle class="ball" cx="0" cy="160" r="26"/>
+      </g>
+      <circle class="pivot" cx="0" cy="0" r="7"/>
+    </svg>
+  </div>
+
+  <div class="beat-dots" id="beatDots"></div>
+
+  <div class="bpm-display">
+    <div class="bpm-value" id="bpmValue">120</div>
+    <div class="bpm-label">BPM</div>
+    <div class="tempo-name" id="tempoName">Allegro</div>
+  </div>
+
+  <div class="controls">
+    <div class="bpm-row">
+      <button class="btn-adjust" id="btnMinus">−</button>
+      <input type="range" id="bpmSlider" min="30" max="240" value="120">
+      <button class="btn-adjust" id="btnPlus">+</button>
+    </div>
+    <div class="row2">
+      <button class="btn-tap" id="btnTap">탭 템포</button>
+      <select id="beatsSelect">
+        <option value="2">2박자</option>
+        <option value="3">3박자</option>
+        <option value="4" selected>4박자</option>
+        <option value="6">6박자</option>
+      </select>
+    </div>
+    <button class="btn-start" id="btnStart">시작</button>
+  </div>
+
+<script>
+(function () {
+  let bpm = 120;
+  let beatsPerBar = 4;
+  let isPlaying = false;
+  let audioCtx = null;
+  let nextNoteTime = 0;
+  let beatIndex = 0;          // 현재 마디 내 박자 번호
+  let schedulerTimer = null;
+  let startTime = 0;          // 재생 시작 시각 (audioCtx 기준)
+  let wakeLock = null;
+
+  const LOOKAHEAD_MS = 25;
+  const SCHEDULE_AHEAD = 0.1; // 초
+  const MAX_ANGLE = 32;       // 진자 최대 각도(도)
+
+  const pendulum = document.getElementById('pendulum');
+  const bpmValue = document.getElementById('bpmValue');
+  const bpmSlider = document.getElementById('bpmSlider');
+  const tempoName = document.getElementById('tempoName');
+  const btnStart = document.getElementById('btnStart');
+  const beatDots = document.getElementById('beatDots');
+
+  const TEMPO_NAMES = [
+    [40, 'Grave'], [60, 'Largo'], [66, 'Larghetto'], [76, 'Adagio'],
+    [108, 'Andante'], [120, 'Moderato'], [156, 'Allegro'],
+    [176, 'Vivace'], [200, 'Presto'], [241, 'Prestissimo']
+  ];
+
+  function tempoNameFor(b) {
+    for (const [max, name] of TEMPO_NAMES) if (b < max) return name;
+    return 'Prestissimo';
+  }
+
+  function renderDots() {
+    beatDots.innerHTML = '';
+    for (let i = 0; i < beatsPerBar; i++) {
+      const d = document.createElement('div');
+      d.className = 'dot' + (i === 0 ? ' accent' : '');
+      beatDots.appendChild(d);
+    }
+  }
+
+  function setBpm(v) {
+    bpm = Math.min(240, Math.max(30, Math.round(v)));
+    bpmValue.textContent = bpm;
+    bpmSlider.value = bpm;
+    tempoName.textContent = tempoNameFor(bpm);
+  }
+
+  // ── 사운드 ──
+  function click(time, accent) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = accent ? 1600 : 1000;
+    gain.gain.setValueAtTime(accent ? 0.5 : 0.35, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.06);
+  }
+
+  // ── 스케줄러 ──
+  const scheduledBeats = []; // {time, index}
+
+  function scheduler() {
+    const secondsPerBeat = 60 / bpm;
+    while (nextNoteTime < audioCtx.currentTime + SCHEDULE_AHEAD) {
+      click(nextNoteTime, beatIndex === 0);
+      scheduledBeats.push({ time: nextNoteTime, index: beatIndex });
+      nextNoteTime += secondsPerBeat;
+      beatIndex = (beatIndex + 1) % beatsPerBar;
+    }
+  }
+
+  // ── 애니메이션 ──
+  function animate() {
+    if (!isPlaying) return;
+
+    const now = audioCtx.currentTime;
+    const secondsPerBeat = 60 / bpm;
+    // 시작 이후 경과 박자 수 (연속값)
+    const beatsElapsed = (now - startTime) / secondsPerBeat;
+    // 한 박자에 한 번 좌↔우 스윙: 코사인 반주기
+    const angle = MAX_ANGLE * Math.cos(Math.PI * beatsElapsed);
+    pendulum.setAttribute('transform', 'rotate(' + angle + ')');
+
+    // 박자 표시등 갱신
+    while (scheduledBeats.length && scheduledBeats[0].time <= now) {
+      const b = scheduledBeats.shift();
+      const dots = beatDots.children;
+      for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('active', i === b.index);
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // ── 화면 꺼짐 방지 ──
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    } catch (e) { /* 미지원 시 무시 */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isPlaying) requestWakeLock();
+  });
+
+  // ── 시작/정지 ──
+  function start() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume();
+    isPlaying = true;
+    beatIndex = 0;
+    scheduledBeats.length = 0;
+    nextNoteTime = audioCtx.currentTime + 0.08;
+    startTime = nextNoteTime;
+    schedulerTimer = setInterval(scheduler, LOOKAHEAD_MS);
+    btnStart.textContent = '정지';
+    btnStart.classList.add('playing');
+    requestWakeLock();
+    requestAnimationFrame(animate);
+  }
+
+  function stop() {
+    isPlaying = false;
+    clearInterval(schedulerTimer);
+    scheduledBeats.length = 0;
+    pendulum.setAttribute('transform', 'rotate(0)');
+    for (const d of beatDots.children) d.classList.remove('active');
+    btnStart.textContent = '시작';
+    btnStart.classList.remove('playing');
+    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  }
+
+  btnStart.addEventListener('click', () => (isPlaying ? stop() : start()));
+
+  // ── BPM 조절 ──
+  bpmSlider.addEventListener('input', () => setBpm(+bpmSlider.value));
+  document.getElementById('btnMinus').addEventListener('click', () => setBpm(bpm - 1));
+  document.getElementById('btnPlus').addEventListener('click', () => setBpm(bpm + 1));
+
+  // BPM 변경 시 진자 위상이 튀지 않도록 startTime 재보정
+  function rebasePhase() {
+    if (!isPlaying) return;
+    // 다음 예약 박자를 기준점으로 재설정
+    startTime = nextNoteTime - Math.floor((nextNoteTime - startTime) / (60 / bpm)) * (60 / bpm);
+  }
+  bpmSlider.addEventListener('change', rebasePhase);
+
+  // ── 탭 템포 ──
+  const taps = [];
+  document.getElementById('btnTap').addEventListener('click', () => {
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
+    taps.push(now);
+    if (taps.length >= 2) {
+      const intervals = [];
+      for (let i = 1; i < taps.length; i++) intervals.push(taps[i] - taps[i - 1]);
+      const avg = intervals.reduce((a, b) => a + b) / intervals.length;
+      setBpm(60000 / avg);
+    }
+    if (taps.length > 6) taps.shift();
+  });
+
+  // ── 박자 수 변경 ──
+  document.getElementById('beatsSelect').addEventListener('change', (e) => {
+    beatsPerBar = +e.target.value;
+    beatIndex = 0;
+    renderDots();
+  });
+
+  renderDots();
+  setBpm(120);
+})();
+</script>
+</body>
+</html>
